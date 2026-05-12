@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>AQA Physics Radiation Lab</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root { --bg: #0d1117; --card: #161b22; --accent: #39ff14; --text: #c9d1d9; --warn: #ffdd57; --danger: #f85149; --info: #58a6ff; --panel: #21262d; }
+        body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); padding: 10px; margin: 0; display: flex; flex-direction: column; align-items: center; }
+        .container { width: 100%; max-width: 900px; display: flex; flex-direction: column; gap: 10px; }
+        
+        .tabs { display: flex; gap: 5px; background: #000; padding: 5px; border-radius: 8px; border: 1px solid #333; overflow-x: auto; }
+        .tab-btn { flex: 1; min-width: 100px; background: transparent; color: #8b949e; border: none; padding: 10px; border-radius: 5px; cursor: pointer; font-weight: bold; font-size: 0.8em; white-space: nowrap; }
+        .tab-btn.active { background: var(--panel); color: var(--accent); border-bottom: 2px solid var(--accent); }
+
+        .card { background: var(--card); padding: 15px; border-radius: 12px; border: 1px solid #30363d; box-shadow: 0 4px 12px rgba(0,0,0,0.5); }
+        .btn { padding: 12px; border-radius: 8px; border: none; font-weight: bold; cursor: pointer; text-transform: uppercase; transition: 0.2s; }
+        .btn-ble { background: var(--accent); color: #000; width: 100%; margin-bottom: 5px; }
+        .btn-start { background: #2ea44f; color: white; }
+        .btn-record { background: var(--info); color: white; width: 100%; }
+        
+        .cpm-display { font-size: 5em; text-align: center; font-weight: 800; margin: 0; color: var(--accent); font-family: monospace; line-height: 1; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-top: 10px; }
+        .stats-box { background: #000; padding: 10px; border-radius: 8px; border: 1px solid #333; text-align: center; }
+        
+        .hidden { display: none; }
+        .graph-container { height: 300px; width: 100%; margin-top: 10px; }
+        
+        table { width: 100%; border-collapse: collapse; font-size: 0.85em; margin-top: 10px; }
+        th { color: var(--accent); border-bottom: 1px solid #333; padding: 8px; }
+        td { padding: 8px; border-bottom: 1px solid #222; text-align: center; }
+        
+        input { background: #000; color: var(--accent); border: 1px solid #444; padding: 8px; border-radius: 5px; width: 80px; text-align: center; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <button id="bleBtn" class="btn btn-ble" onclick="connectBLE()">Connect Geiger Counter</button>
+
+    <div class="tabs">
+        <button class="tab-btn active" onclick="switchTab('bg')">1. Background</button>
+        <button class="tab-btn" onclick="switchTab('demo')">2. Fast Demo</button>
+        <button class="tab-btn" onclick="switchTab('dist')">3. Distance Study</button>
+        <button class="tab-btn" onclick="switchTab('half')">4. Half-Life</button>
+    </div>
+
+    <!-- 1. BACKGROUND TAB -->
+    <div id="tab-bg" class="tab-content">
+        <div class="card" style="text-align:center;">
+            <h3>Background Calibration</h3>
+            <p><small>Required for "Corrected Count Rate" calculations.</small></p>
+            <div id="bgTimer" style="font-size: 4em; color: var(--warn); font-family: monospace;">000</div>
+            <div id="bgCounts" style="font-size: 2em; color: var(--accent); margin: 10px 0;">0 Pulses</div>
+            <div class="grid">
+                <button class="btn btn-start" onclick="startBG(60)">Start 60s Test</button>
+                <div class="stats-box">Current BG: <span id="bgDisp" style="color:var(--accent)">0</span> CPM</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. FAST DEMO TAB -->
+    <div id="tab-demo" class="tab-content hidden">
+        <div class="card">
+            <div class="label" style="text-align:center">Live Count Rate (10s Window)</div>
+            <div id="demoCpm" class="cpm-display">0</div>
+            <div class="grid">
+                <div class="stats-box"><small>Total Pulses</small><div id="demoTotal" style="font-size:1.5em">0</div><button class="btn btn-mini" style="font-size:0.6em" onclick="demoRawCount=0">Reset</button></div>
+                <div class="stats-box"><small>Correction Status</small><div id="corrStat" style="color:var(--warn)">RAW</div></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3. DISTANCE TAB (Inverse Square) -->
+    <div id="tab-dist" class="tab-content hidden">
+        <div class="card">
+            <div class="grid" style="grid-template-columns: 1fr 1fr;">
+                <div class="stats-box">
+                    <label>Distance (cm)</label><br>
+                    <input type="number" id="distInput" value="5" step="5">
+                </div>
+                <button class="btn btn-record" onclick="recordDistance()">Record Reading</button>
+            </div>
+            <div style="max-height: 200px; overflow-y: auto; margin-top:15px; background:#000; border-radius:8px;">
+                <table>
+                    <thead><tr><th>Dist (cm)</th><th>Raw Count</th><th>Corrected</th><th>1/d²</th></tr></thead>
+                    <tbody id="distBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- 4. HALF LIFE TAB -->
+    <div id="tab-half" class="tab-content hidden">
+        <div class="card">
+            <div style="display:flex; gap:10px; margin-bottom:15px;">
+                <button id="hlStartBtn" class="btn btn-start" style="flex:1" onclick="toggleHalfLife()">Start Experiment</button>
+                <button class="btn" style="background:var(--danger); color:white;" onclick="resetHalfLife()">Clear</button>
+            </div>
+            <div id="halfCpm" class="cpm-display">0</div>
+            <div class="grid">
+                <div class="stats-box"><small>Elapsed</small><div id="timeVal">00:00</div></div>
+                <div class="stats-box"><small>Est. T 1/2</small><div id="hlCalc" style="color:var(--warn)">--</div></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- GLOBAL GRAPH & CONTROLS -->
+    <div id="graphCard" class="card" style="margin-top:10px;">
+        <div class="controls-row" style="display:flex; justify-content: space-between; align-items:center;">
+            <label style="color:var(--warn); cursor:pointer; font-size:0.9em;">
+                <input type="checkbox" id="correctToggle" onchange="updateUIStrings()"> Correct for Background
+            </label>
+            <label style="font-size:0.8em; color:#8b949e;"><input type="checkbox" id="audioTog" checked> Audio Click</label>
+        </div>
+        <div class="graph-container"><canvas id="radChart"></canvas></div>
+    </div>
+</div>
+
+<script>
+    let pDataChar, radChart;
+    let pulseHistory = []; // For the 10s fast window
+    let demoRawCount = 0;
+    let distanceData = [];
+    let halfLifeHistory = [];
+    let backgroundCPM = 0;
+    
+    let isHLRunning = false, hlStartTime = null;
+    let isSamplingBG = false, bgPulses = 0;
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    function switchTab(t) {
+        document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.getElementById('tab-' + t).classList.remove('hidden');
+        event.currentTarget.classList.add('active');
+        document.getElementById('graphCard').style.display = (t === 'bg') ? 'none' : 'block';
+        if(radChart) updateGraph();
+    }
+
+    function updateUIStrings() {
+        document.getElementById('corrStat').innerText = document.getElementById('correctToggle').checked ? "CORRECTED" : "RAW";
+        updateGraph();
+    }
+
+    // FAST RESPONSE LOGIC: Uses a 10s window multiplied by 6 to estimate CPM
+    function getFastCPM() {
+        let now = Date.now();
+        pulseHistory = pulseHistory.filter(t => (now - t) <= 10000);
+        let countsIn10s = pulseHistory.length;
+        let cpm = countsIn10s * 6; // Scale up to standard CPM units
+        return document.getElementById('correctToggle').checked ? Math.max(0, cpm - backgroundCPM) : cpm;
+    }
+
+    async function connectBLE() {
+        try {
+            const device = await navigator.bluetooth.requestDevice({
+                filters: [{ name: 'NanoPhys_S3' }],
+                optionalServices: ["19b10000-e8f2-537e-4f6c-d104768a1214"]
+            });
+            const server = await device.gatt.connect();
+            const service = await server.getPrimaryService("19b10000-e8f2-537e-4f6c-d104768a1214");
+            pDataChar = await service.getCharacteristic("19b10001-e8f2-537e-4f6c-d104768a1214");
+            await pDataChar.startNotifications();
+            pDataChar.addEventListener('characteristicvaluechanged', (e) => {
+                let hits = (new TextDecoder().decode(e.target.value).match(/RAD:1/g) || []).length;
+                for(let i=0; i<hits; i++) {
+                    pulseHistory.push(Date.now());
+                    demoRawCount++;
+                    if(isSamplingBG) bgPulses++;
+                    playClick();
+                }
+            });
+            document.getElementById('bleBtn').innerText = "DEVICE CONNECTED";
+            initSystem();
+        } catch (err) { console.warn(err); }
+    }
+
+    function recordDistance() {
+        let d = parseFloat(document.getElementById('distInput').value);
+        let raw = getFastCPM();
+        let corr = Math.max(0, raw - backgroundCPM);
+        let invSq = (1 / (d * d)).toFixed(5);
+        
+        distanceData.push({ d, raw, corr, invSq });
+        let row = `<tr><td>${d}</td><td>${raw}</td><td>${corr}</td><td>${invSq}</td></tr>`;
+        document.getElementById('distBody').innerHTML += row;
+        updateGraph();
+    }
+
+    function startBG(duration) {
+        isSamplingBG = true; bgPulses = 0;
+        let left = duration;
+        let itvl = setInterval(() => {
+            left--;
+            document.getElementById('bgTimer').innerText = left;
+            document.getElementById('bgCounts').innerText = bgPulses + " Pulses";
+            if(left <= 0) {
+                clearInterval(itvl);
+                backgroundCPM = Math.round((bgPulses / duration) * 60);
+                document.getElementById('bgDisp').innerText = backgroundCPM;
+                isSamplingBG = false;
+                alert("Background Sample Complete: " + backgroundCPM + " CPM");
+            }
+        }, 1000);
+    }
+
+    function initSystem() {
+        initGraph();
+        setInterval(() => {
+            let fastVal = getFastCPM();
+            document.getElementById('demoCpm').innerText = fastVal;
+            document.getElementById('demoTotal').innerText = demoRawCount;
+            document.getElementById('halfCpm').innerText = fastVal;
+
+            if(isHLRunning) {
+                let elapsed = Math.floor((Date.now() - hlStartTime) / 1000);
+                document.getElementById('timeVal').innerText = Math.floor(elapsed/60) + ":" + (elapsed%60).toString().padStart(2,'0');
+                if(elapsed % 10 === 0) {
+                    halfLifeHistory.push({ x: (elapsed/60).toFixed(2), y: fastVal });
+                }
+            }
+            if(document.querySelector('.tab-btn.active').innerText.includes("Demo") || 
+               document.querySelector('.tab-btn.active').innerText.includes("Half")) {
+                updateGraph();
+            }
+        }, 1000);
+    }
+
+    function initGraph() {
+        const ctx = document.getElementById('radChart').getContext('2d');
+        radChart = new Chart(ctx, {
+            type: 'line',
+            data: { datasets: [{ 
+                borderColor: '#39ff14', 
+                backgroundColor: 'rgba(57, 255, 20, 0.1)', 
+                fill: true, 
+                data: [],
+                pointRadius: (context) => (document.querySelector('.tab-btn.active').innerText.includes("Distance") ? 5 : 0)
+            }]},
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                scales: { 
+                    x: { type: 'linear', grid: { color: '#222' }, title: { display: true, color: '#8b949e' } },
+                    y: { beginAtZero: true, grid: { color: '#222' }, title: { display: true, text: 'Count Rate (CPM)', color: '#8b949e' } }
+                },
+                plugins: { legend: { display: false } },
+                animation: { duration: 400 }
+            }
+        });
+    }
+
+    function updateGraph() {
+        let active = document.querySelector('.tab-btn.active').innerText;
+        let isCorr = document.getElementById('correctToggle').checked;
+
+        if(active.includes("Distance")) {
+            radChart.options.scales.x.title.text = "Distance (cm)";
+            radChart.data.datasets[0].data = distanceData.map(p => ({ x: p.d, y: isCorr ? p.corr : p.raw }));
+            radChart.data.datasets[0].showLine = true; 
+        } else if(active.includes("Demo")) {
+            radChart.options.scales.x.title.text = "Time (seconds)";
+            // Just show last 30 readings for the demo
+            let now = Date.now();
+            radChart.data.datasets[0].data = pulseHistory.slice(-50).map((t, i) => ({ x: i, y: getFastCPM() }));
+        } else if(active.includes("Half")) {
+            radChart.options.scales.x.title.text = "Minutes";
+            radChart.data.datasets[0].data = halfLifeHistory;
+        }
+        radChart.update('none');
+    }
+
+    function toggleHalfLife() {
+        isHLRunning = !isHLRunning;
+        if(isHLRunning) hlStartTime = Date.now();
+        document.getElementById('hlStartBtn').innerText = isHLRunning ? "Pause" : "Resume";
+    }
+
+    function resetHalfLife() { halfLifeHistory = []; updateGraph(); }
+
+    function playClick() {
+        if (!document.getElementById('audioTog').checked) return;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'square'; osc.frequency.value = 2800;
+        gain.gain.setValueAtTime(0.05, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.02);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.02);
+    }
+</script>
+</body>
+      </html>
