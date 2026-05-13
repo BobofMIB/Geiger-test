@@ -42,17 +42,17 @@
     <button id="bleBtn" class="btn btn-ble" onclick="connectBLE()">Connect Geiger Counter</button>
 
     <div class="tabs">
-        <button class="tab-btn active" onclick="switchTab('bg')">1. Background</button>
-        <button class="tab-btn" onclick="switchTab('demo')">2. Fast Demo</button>
-        <button class="tab-btn" onclick="switchTab('dist')">3. Distance Study</button>
-        <button class="tab-btn" onclick="switchTab('half')">4. Half-Life</button>
+        <button class="tab-btn active" onclick="switchTab('bg', this)">1. Background</button>
+        <button class="tab-btn" onclick="switchTab('demo', this)">2. Fast Demo</button>
+        <button class="tab-btn" onclick="switchTab('dist', this)">3. Distance Study</button>
+        <button class="tab-btn" onclick="switchTab('half', this)">4. Half-Life</button>
     </div>
 
     <!-- 1. BACKGROUND -->
     <div id="tab-bg" class="tab-content">
         <div class="card" style="text-align:center;">
             <h3>Background Calibration</h3>
-            <p><small>Required for "Corrected Count Rate" ($Total - Background$)</small></p>
+            <p><small>AQA Required: Subtract Background from Total to find Corrected Count Rate.</small></p>
             <div id="bgTimer" style="font-size: 4em; color: var(--warn); font-family: monospace;">060</div>
             <div id="bgCounts" style="font-size: 2em; color: var(--accent); margin: 10px 0;">0 <span style="font-size: 0.5em;">Pulses</span></div>
             <div class="grid">
@@ -75,7 +75,7 @@
         </div>
     </div>
 
-    <!-- 3. DISTANCE STUDY (INVERSE SQUARE) -->
+    <!-- 3. DISTANCE STUDY -->
     <div id="tab-dist" class="tab-content hidden">
         <div class="card">
             <div class="grid">
@@ -98,7 +98,7 @@
                     <tbody id="distBody"></tbody>
                 </table>
             </div>
-            <button class="btn btn-mini" style="width:100%; margin-top:10px; background:#333; color:var(--info);" onclick="downloadDistanceCSV()">Export Distance Data (CSV)</button>
+            <button class="btn" style="width:100%; margin-top:10px; background:#333; color:var(--info); font-size:0.8em;" onclick="downloadDistanceCSV()">Export Distance Data (CSV)</button>
         </div>
     </div>
 
@@ -114,11 +114,11 @@
                 <div class="stats-box"><small>Experiment Time</small><div id="timeVal" style="font-size: 1.5em;">00:00</div></div>
                 <div class="stats-box"><small>Predicted Half-Life</small><div id="hlCalc" style="color:var(--warn); font-size: 1.5em;">--</div></div>
             </div>
-            <button class="btn btn-mini" style="width:100%; margin-top:10px; background:#333; color:var(--info);" onclick="downloadHalfLifeCSV()">Export Half-Life Data (CSV)</button>
+            <button class="btn" style="width:100%; margin-top:10px; background:#333; color:var(--info); font-size:0.8em;" onclick="downloadHalfLifeCSV()">Export Half-Life Data (CSV)</button>
         </div>
     </div>
 
-    <!-- GLOBAL GRAPH & CONTROLS -->
+    <!-- GLOBAL GRAPH -->
     <div id="graphCard" class="card" style="margin-top:10px;">
         <div style="display:flex; justify-content: space-between; align-items:center; margin-bottom:10px;">
             <label style="color:var(--warn); cursor:pointer; font-weight: bold;">
@@ -134,30 +134,27 @@
 
 <script>
     let pDataChar, radChart;
-    let pulseTimestamps = []; // All pulses for 5 mins
+    let pulseTimestamps = []; 
     let demoRawTotal = 0;
     let backgroundCPM = 0;
     
-    // Distance Experiment Logic
     let distSequence = [5, 10, 20, 30, 40, 50];
     let distIdx = 0;
     let isDistSampling = false;
     let distPulses = 0;
 
-    // Half Life Logic
     let isHLRunning = false, hlStartTime = null;
     let hlHistory = [];
 
-    // BG Logic
     let isSamplingBG = false, bgPulses = 0;
 
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 
-    function switchTab(t) {
+    function switchTab(t, btn) {
         document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
         document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
         document.getElementById('tab-' + t).classList.remove('hidden');
-        event.currentTarget.classList.add('active');
+        btn.classList.add('active');
         document.getElementById('graphCard').style.display = (t === 'bg') ? 'none' : 'block';
         if(radChart) updateGraph();
     }
@@ -167,11 +164,10 @@
         const pill = document.getElementById('demoStatus');
         pill.innerText = isCorr ? "CORRECTED DATA" : "RAW DATA";
         pill.style.background = isCorr ? "rgba(57, 255, 20, 0.2)" : "#444";
-        pill.style.color = isCorr ? var(--accent) : "#ccc";
+        pill.style.color = isCorr ? "#39ff14" : "#ccc"; // FIXED: String quotes added
         updateGraph();
     }
 
-    // Returns CPM calculated over a 10s rolling window
     function getFastCPM() {
         let now = Date.now();
         let tenSecPulses = pulseTimestamps.filter(t => (now - t) <= 10000).length;
@@ -179,7 +175,6 @@
         return document.getElementById('correctToggle').checked ? Math.max(0, cpm - backgroundCPM) : cpm;
     }
 
-    // Returns CPS calculated over last 1s
     function getInstantCPS() {
         let now = Date.now();
         return pulseTimestamps.filter(t => (now - t) <= 1000).length;
@@ -198,8 +193,7 @@
             pDataChar.addEventListener('characteristicvaluechanged', (e) => {
                 let hits = (new TextDecoder().decode(e.target.value).match(/RAD:1/g) || []).length;
                 for(let i=0; i<hits; i++) {
-                    let now = Date.now();
-                    pulseTimestamps.push(now);
+                    pulseTimestamps.push(Date.now());
                     demoRawTotal++;
                     if(isSamplingBG) bgPulses++;
                     if(isDistSampling) {
@@ -211,7 +205,7 @@
             });
             document.getElementById('bleBtn').innerText = "SYSTEM ONLINE";
             initSystem();
-        } catch (err) { console.warn(err); }
+        } catch (err) { alert("BLE Error: " + err); }
     }
 
     function startBG(duration) {
@@ -226,79 +220,52 @@
                 backgroundCPM = Math.round((bgPulses / duration) * 60);
                 document.getElementById('bgDisp').innerText = backgroundCPM;
                 isSamplingBG = false;
-                switchTab('demo');
             }
         }, 1000);
     }
 
     function startDistanceSample() {
         if(isDistSampling) return;
-        isDistSampling = true;
-        distPulses = 0;
+        isDistSampling = true; distPulses = 0;
         let left = 20;
         document.getElementById('distBtn').disabled = true;
-        document.getElementById('distBtn').style.opacity = "0.5";
-        
         let itvl = setInterval(() => {
             left--;
             document.getElementById('distTimer').innerText = left + "s left";
             if(left <= 0) {
                 clearInterval(itvl);
-                recordDistanceResult();
+                let d = parseFloat(document.getElementById('distInput').value);
+                let corr = Math.max(0, (distPulses * 3) - backgroundCPM);
+                let row = `<tr><td>${d}</td><td>${distPulses}</td><td>${corr}</td><td>${(1/(d*d)).toFixed(6)}</td></tr>`;
+                document.getElementById('distBody').innerHTML += row;
+                distIdx++;
+                if(distIdx < distSequence.length) document.getElementById('distInput').value = distSequence[distIdx];
                 isDistSampling = false;
                 document.getElementById('distBtn').disabled = false;
-                document.getElementById('distBtn').style.opacity = "1";
                 document.getElementById('distTimer').innerText = "Complete";
+                updateGraph();
             }
         }, 1000);
-    }
-
-    function recordDistanceResult() {
-        let d = parseFloat(document.getElementById('distInput').value);
-        let raw20s = distPulses;
-        let rawCpm = raw20s * 3; // Normalize to CPM
-        let corrCpm = Math.max(0, rawCpm - backgroundCPM);
-        let invSq = (1 / (d * d)).toFixed(6);
-
-        let row = `<tr><td>${d}</td><td>${raw20s}</td><td>${corrCpm}</td><td>${invSq}</td></tr>`;
-        document.getElementById('distBody').innerHTML += row;
-        
-        // Setup next distance in sequence
-        distIdx++;
-        if(distIdx < distSequence.length) {
-            document.getElementById('distInput').value = distSequence[distIdx];
-        }
-        updateGraph();
     }
 
     function initSystem() {
         initGraph();
         setInterval(() => {
             let now = Date.now();
-            // Cleanup pulses older than 5 minutes (300,000 ms)
             pulseTimestamps = pulseTimestamps.filter(t => (now - t) <= 300000);
-            
-            let fastCPM = getFastCPM();
-            document.getElementById('demoCpm').innerText = fastCPM;
+            document.getElementById('demoCpm').innerText = getFastCPM();
             document.getElementById('demoCps').innerText = getInstantCPS();
             document.getElementById('demoTotal').innerText = demoRawTotal;
-            document.getElementById('halfCpm').innerText = fastCPM;
+            document.getElementById('halfCpm').innerText = getFastCPM();
 
             if(isHLRunning) {
                 let elapsed = Math.floor((now - hlStartTime) / 1000);
                 document.getElementById('timeVal').innerText = Math.floor(elapsed/60).toString().padStart(2,'0') + ":" + (elapsed%60).toString().padStart(2,'0');
-                // Log data for graph/table every 10 seconds
                 if(elapsed > 0 && elapsed % 10 === 0) {
-                    let point = { x: (elapsed/60).toFixed(2), y: fastCPM };
-                    if(hlHistory.length === 0 || hlHistory[hlHistory.length-1].x !== point.x) {
-                        hlHistory.push(point);
-                    }
+                    hlHistory.push({ x: (elapsed/60).toFixed(2), y: getFastCPM() });
                 }
             }
-            
-            // Limit graph updates to visible tabs
-            let active = document.querySelector('.tab-btn.active').innerText;
-            if(active.includes("Demo") || active.includes("Half")) updateGraph();
+            updateGraph();
         }, 1000);
     }
 
@@ -306,18 +273,14 @@
         const ctx = document.getElementById('radChart').getContext('2d');
         radChart = new Chart(ctx, {
             type: 'line',
-            data: { datasets: [{ 
-                borderColor: '#39ff14', backgroundColor: 'rgba(57, 255, 20, 0.1)', 
-                fill: true, data: [], pointRadius: 0, tension: 0.3 
-            }]},
+            data: { datasets: [{ borderColor: '#39ff14', backgroundColor: 'rgba(57, 255, 20, 0.1)', fill: true, data: [], tension: 0.3 }]},
             options: {
                 responsive: true, maintainAspectRatio: false,
                 scales: { 
-                    x: { type: 'linear', grid: { color: '#222' }, title: { display: true, color: '#8b949e' } },
-                    y: { beginAtZero: true, grid: { color: '#222' }, title: { display: true, text: 'Count Rate (CPM)', color: '#8b949e' } }
+                    x: { type: 'linear', title: { display: true, color: '#8b949e' }, grid: { color: '#222' } },
+                    y: { beginAtZero: true, title: { display: true, text: 'CPM', color: '#8b949e' }, grid: { color: '#222' } }
                 },
-                plugins: { legend: { display: false } },
-                animation: false
+                plugins: { legend: { display: false } }, animation: false
             }
         });
     }
@@ -328,35 +291,27 @@
         let isCorr = document.getElementById('correctToggle').checked;
 
         if(active.includes("Distance")) {
-            radChart.options.scales.x.title.text = "Distance (cm)";
-            let table = document.getElementById('distBody');
             let data = [];
-            for (let row of table.rows) {
-                data.push({ x: parseFloat(row.cells[0].innerText), y: parseFloat(row.cells[2].innerText) });
-            }
+            document.querySelectorAll("#distBody tr").forEach(tr => {
+                data.push({ x: parseFloat(tr.cells[0].innerText), y: parseFloat(tr.cells[2].innerText) });
+            });
             radChart.data.datasets[0].data = data;
             radChart.data.datasets[0].pointRadius = 5;
-            radChart.data.datasets[0].showLine = true;
-        } 
-        else if(active.includes("Demo")) {
-            radChart.options.scales.x.title.text = "Time (Last 5 Minutes)";
-            // Create a density map of pulses over 300 seconds
+            radChart.options.scales.x.title.text = "Distance (cm)";
+        } else if(active.includes("Demo")) {
             let now = Date.now();
             let bins = new Array(300).fill(0);
             pulseTimestamps.forEach(t => {
-                let binIdx = 299 - Math.floor((now - t) / 1000);
-                if(binIdx >= 0 && binIdx < 300) bins[binIdx]++;
+                let idx = 299 - Math.floor((now - t) / 1000);
+                if(idx >= 0 && idx < 300) bins[idx]++;
             });
-            radChart.data.datasets[0].data = bins.map((val, i) => ({ 
-                x: i - 300, 
-                y: isCorr ? Math.max(0, (val * 60) - backgroundCPM) : (val * 60) 
-            }));
+            radChart.data.datasets[0].data = bins.map((v, i) => ({ x: i - 300, y: isCorr ? Math.max(0, (v*60)-backgroundCPM) : v*60 }));
             radChart.data.datasets[0].pointRadius = 0;
-        } 
-        else if(active.includes("Half")) {
-            radChart.options.scales.x.title.text = "Time (Minutes)";
+            radChart.options.scales.x.title.text = "Seconds Ago";
+        } else if(active.includes("Half")) {
             radChart.data.datasets[0].data = hlHistory;
             radChart.data.datasets[0].pointRadius = 2;
+            radChart.options.scales.x.title.text = "Minutes";
         }
         radChart.update('none');
     }
@@ -364,31 +319,27 @@
     function toggleHalfLife() {
         isHLRunning = !isHLRunning;
         if(isHLRunning && !hlStartTime) hlStartTime = Date.now();
-        document.getElementById('hlStartBtn').innerText = isHLRunning ? "Pause Tracking" : "Resume Tracking";
+        document.getElementById('hlStartBtn').innerText = isHLRunning ? "Pause" : "Resume";
     }
 
     function resetHalfLife() { hlHistory = []; hlStartTime = null; updateGraph(); }
 
     function downloadDistanceCSV() {
-        let csv = "Distance(cm),RawCount(20s),CorrectedCPM,InverseSquare(1/d2)\n";
-        document.querySelectorAll("#distBody tr").forEach(tr => {
-            csv += Array.from(tr.cells).map(td => td.innerText).join(",") + "\n";
-        });
-        triggerDownload(csv, 'distance_study.csv');
+        let csv = "Dist(cm),Raw20s,CorrCPM,InvSq\n";
+        document.querySelectorAll("#distBody tr").forEach(tr => csv += Array.from(tr.cells).map(td => td.innerText).join(",") + "\n");
+        saveFile(csv, 'distance.csv');
     }
 
     function downloadHalfLifeCSV() {
-        let csv = "Time(min),CountRate(CPM)\n";
+        let csv = "Time(min),CPM\n";
         hlHistory.forEach(p => csv += `${p.x},${p.y}\n`);
-        triggerDownload(csv, 'half_life_data.csv');
+        saveFile(csv, 'half_life.csv');
     }
 
-    function triggerDownload(content, filename) {
-        let blob = new Blob([content], { type: 'text/csv' });
+    function saveFile(c, f) {
+        let b = new Blob([c], { type: 'text/csv' });
         let a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = filename;
-        a.click();
+        a.href = URL.createObjectURL(b); a.download = f; a.click();
     }
 
     function playClick() {
